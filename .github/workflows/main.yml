@@ -11,6 +11,10 @@ on:
 permissions:
   contents: write
 
+# A push and the cron at the same time would race to push to `generated`
+concurrency:
+  group: generate-stats
+
 defaults:
   run:
     shell: bash -euxo pipefail {0}
