@@ -74,12 +74,45 @@ pub fn fetch(self: *Self, request: Request, retries: isize) !Response {
             writer_initialized = false;
             return self.fetch(request, retries - 1);
         },
-        else => return err,
+        else => {
+            // Transient network failures (e.g., DNS hiccups on CI runners)
+            // should not abort the whole run. Retry after a short backoff.
+            if (!isTransientNetworkError(err)) return err;
+            std.log.warn(
+                "Transient network error ({s}). Retrying ({d} left).",
+                .{ @errorName(err), retries },
+            );
+            writer.deinit();
+            writer_initialized = false;
+            try self.io.sleep(.fromSeconds(5), .real);
+            return self.fetch(request, retries - 1);
+        },
     }).status;
     return .{
         .body = try writer.toOwnedSlice(),
         .status = status,
     };
+}
+
+// Matched by name so this compiles regardless of which errors the current
+// Zig std version actually includes in the fetch error set.
+fn isTransientNetworkError(err: anyerror) bool {
+    const transient = [_][]const u8{
+        "NameServerFailure",
+        "TemporaryNameServerFailure",
+        "UnknownHostName",
+        "ConnectionRefused",
+        "ConnectionResetByPeer",
+        "ConnectionTimedOut",
+        "NetworkUnreachable",
+        "HostUnreachable",
+        "TlsInitializationFailed",
+    };
+    const name = @errorName(err);
+    for (transient) |t| {
+        if (std.mem.eql(u8, name, t)) return true;
+    }
+    return false;
 }
 
 pub fn graphql(
