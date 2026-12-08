@@ -118,6 +118,7 @@ pub fn init(
     client: *HttpClient,
     allocator: std.mem.Allocator,
     io: std.Io,
+    environ_map: *std.process.Environ.Map,
     max_retries: ?usize,
 ) !Statistics {
     var arena = std.heap.ArenaAllocator.init(allocator);
@@ -125,7 +126,7 @@ pub fn init(
 
     var self: Statistics = try getRepos(allocator, &arena, client);
     errdefer self.deinit(allocator);
-    try self.getLinesChanged(&arena, io, client, max_retries);
+    try self.getLinesChanged(&arena, io, environ_map, client, max_retries);
     return self;
 }
 
@@ -558,6 +559,7 @@ fn getLinesChanged(
     self: *Statistics,
     arena: *std.heap.ArenaAllocator,
     io: std.Io,
+    environ_map: *std.process.Environ.Map,
     client: *HttpClient,
     max_retries: ?usize,
 ) !void {
@@ -621,6 +623,7 @@ fn getLinesChanged(
                         item.repo.lines_changed = git.getLinesChanged(
                             arena.allocator(),
                             io,
+                            environ_map,
                             self.user,
                             client.token,
                             item.repo.name,

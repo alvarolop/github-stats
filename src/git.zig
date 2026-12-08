@@ -34,6 +34,7 @@ pub fn currentCommit(gpa: std.mem.Allocator, io: std.Io) ![]const u8 {
 pub fn getLinesChanged(
     gpa: std.mem.Allocator,
     io: std.Io,
+    environ_map: *std.process.Environ.Map,
     login: []const u8,
     token: []const u8,
     repo: []const u8,
@@ -47,10 +48,24 @@ pub fn getLinesChanged(
     const repo_path = try std.mem.replaceOwned(u8, allocator, repo, "/", "_");
     const repo_url = try std.fmt.allocPrint(
         allocator,
-        "https://{s}:{s}@github.com/{s}.git",
-        .{ login, token, repo },
+        "https://github.com/{s}.git",
+        .{repo},
     );
+    // Send the token as an HTTP header through the environment, so it never
+    // shows up in the process list or in the cloned repo's config
+    const credentials =
+        try std.fmt.allocPrint(allocator, "{s}:{s}", .{ login, token });
+    const encoder = std.base64.standard.Encoder;
+    const encoded = try allocator.alloc(u8, encoder.calcSize(credentials.len));
+    try environ_map.put("GIT_CONFIG_COUNT", "1");
+    try environ_map.put("GIT_CONFIG_KEY_0", "http.extraHeader");
+    try environ_map.put("GIT_CONFIG_VALUE_0", try std.fmt.allocPrint(
+        allocator,
+        "Authorization: Basic {s}",
+        .{encoder.encode(encoded, credentials)},
+    ));
     const clone = try std.process.run(allocator, io, .{
+        .environ_map = environ_map,
         .argv = &.{
             "git",
             "clone",
