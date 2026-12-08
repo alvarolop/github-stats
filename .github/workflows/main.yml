@@ -24,9 +24,19 @@ jobs:
     steps:
     - uses: actions/checkout@v6
 
+    # The compiled binary is cached by source hash, so daily runs skip Zig and
+    # the build entirely; it is only rebuilt when the code or Zig version changes
+    - name: Cache binary
+      id: bin-cache
+      uses: actions/cache@v6
+      with:
+        path: zig-out/bin/github-stats
+        key: bin-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ hashFiles('src/**', 'build.zig', 'build.zig.zon') }}
+
     # Zig is installed manually (mlugg/setup-zig still targets the deprecated
     # Node.js 20) and cached so it is only downloaded when the version changes
     - name: Cache Zig
+      if: steps.bin-cache.outputs.cache-hit != 'true'
       id: zig-cache
       uses: actions/cache@v6
       with:
@@ -34,7 +44,7 @@ jobs:
         key: zig-${{ runner.os }}-${{ env.ZIG_VERSION }}-${{ env.ZIG_SHA256 }}
 
     - name: Install Zig
-      if: steps.zig-cache.outputs.cache-hit != 'true'
+      if: steps.bin-cache.outputs.cache-hit != 'true' && steps.zig-cache.outputs.cache-hit != 'true'
       run: |
         FILE="zig-x86_64-linux-${ZIG_VERSION}.tar.xz"
         # Official site first, then community mirrors; the checksum guards against bad downloads
@@ -55,9 +65,11 @@ jobs:
         rm zig.tar.xz
 
     - name: Add Zig to PATH
+      if: steps.bin-cache.outputs.cache-hit != 'true'
       run: echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
 
     - name: Build
+      if: steps.bin-cache.outputs.cache-hit != 'true'
       run: |
         zig build
 
