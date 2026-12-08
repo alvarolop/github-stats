@@ -124,9 +124,11 @@ pub fn init(
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
 
-    var self: Statistics = try getRepos(allocator, &arena, client);
+    // Repo name -> whether its lines changed were already fetched
+    var seen: std.StringHashMap(bool) = .init(arena.allocator());
+    var self: Statistics = try getRepos(allocator, &arena, client, &seen);
     errdefer self.deinit(allocator);
-    try self.getLinesChanged(&arena, io, environ_map, client, max_retries);
+    try self.getLinesChanged(&arena, io, environ_map, client, &seen, max_retries);
     return self;
 }
 
@@ -382,7 +384,7 @@ fn getReposByYear(
 
     for (stats.commitContributionsByRepository) |x| {
         const raw_repo = x.repository;
-        if (context.seen.get(raw_repo.nameWithOwner) orelse false) {
+        if (context.seen.contains(raw_repo.nameWithOwner)) {
             std.log.debug(
                 "Skipping {s} (seen)",
                 .{raw_repo.nameWithOwner},
@@ -463,13 +465,13 @@ fn getReposByYear(
             );
         }
 
-        _ = try repository.getLinesChanged(
+        const status = try repository.getLinesChanged(
             context.arena,
             context.client,
             context.user,
         );
 
-        try context.seen.put(raw_repo.nameWithOwner, true);
+        try context.seen.put(raw_repo.nameWithOwner, status == .ok);
         try context.repositories.append(context.allocator, repository);
     }
 }
@@ -478,6 +480,7 @@ fn getRepos(
     allocator: std.mem.Allocator,
     arena: *std.heap.ArenaAllocator,
     client: *HttpClient,
+    seen: *std.StringHashMap(bool),
 ) !Statistics {
     var result: Statistics = .{
         .user = undefined,
@@ -493,9 +496,6 @@ fn getRepos(
         }
         repositories.deinit(allocator);
     }
-    var seen: std.StringHashMap(bool) = .init(arena.allocator());
-    defer seen.deinit();
-
     const info = try getBasicInfo(client, arena);
     if (info.name) |n| {
         std.log.info("Getting data for {s} ({s})...", .{ n, info.user });
@@ -531,7 +531,7 @@ fn getRepos(
             .client = client,
             .user = info.user,
             .result = &result,
-            .seen = &seen,
+            .seen = seen,
             .repositories = &repositories,
         }, year, 0, 12);
     }
@@ -561,6 +561,7 @@ fn getLinesChanged(
     io: std.Io,
     environ_map: *std.process.Environ.Map,
     client: *HttpClient,
+    seen: *std.StringHashMap(bool),
     max_retries: ?usize,
 ) !void {
     const allocator = arena.allocator();
@@ -577,7 +578,7 @@ fn getLinesChanged(
     }.compareFn) = .empty;
     defer q.deinit(allocator);
     for (self.repositories) |*repo| {
-        if (repo.lines_changed > 0) {
+        if (seen.get(repo.name) orelse false) {
             continue;
         }
         try q.push(allocator, .{
