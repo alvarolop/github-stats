@@ -73,11 +73,13 @@ const Repository = struct {
                 // TODO: Replace with proper exception propagation when GitHub
                 // gets their shit together and stops breaking this endpoint
                 std.log.info(
-                    "Skipping lines changed by {s} in {s} due to invalid " ++
-                        "response from GitHub.",
+                    "Invalid lines changed response for {s} in {s}. " ++
+                        "Will retry.",
                     .{ user, self.name },
                 );
-                return response.status;
+                // Treated like "still computing", so it is retried and falls
+                // back to cloning instead of counting 0 lines
+                return .accepted;
             };
             for (authors) |o| {
                 const author = o.author orelse continue;
