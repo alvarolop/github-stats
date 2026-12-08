@@ -56,20 +56,11 @@ const Repository = struct {
         );
         defer client.allocator.free(response.body);
         if (response.status == .ok) {
-            self.lines_changed = 0;
-            const authors = std.json.parseFromSliceLeaky(
-                []struct {
-                    // Null for commits from emails not linked to an account
-                    author: ?struct { login: []const u8 },
-                    weeks: []struct {
-                        a: u32,
-                        d: u32,
-                    },
-                },
+            self.lines_changed = userLines(
                 arena.allocator(),
                 response.body,
-                .{ .ignore_unknown_fields = true },
-            ) catch {
+                user,
+            ) orelse {
                 // TODO: Replace with proper exception propagation when GitHub
                 // gets their shit together and stops breaking this endpoint
                 std.log.info(
@@ -81,16 +72,6 @@ const Repository = struct {
                 // back to cloning instead of counting 0 lines
                 return .accepted;
             };
-            for (authors) |o| {
-                const author = o.author orelse continue;
-                if (!std.mem.eql(u8, author.login, user)) {
-                    continue;
-                }
-                for (o.weeks) |week| {
-                    self.lines_changed += week.a;
-                    self.lines_changed += week.d;
-                }
-            }
             std.log.info(
                 "Got {d} line{s} changed by {s} in {s}",
                 .{
@@ -104,6 +85,41 @@ const Repository = struct {
         return response.status;
     }
 };
+
+/// Lines added plus deleted by `user` in a /stats/contributors response, or
+/// null if the body cannot be parsed
+fn userLines(a: std.mem.Allocator, body: []const u8, user: []const u8) ?u32 {
+    const authors = std.json.parseFromSliceLeaky(
+        []struct {
+            // Null for commits from emails not linked to an account
+            author: ?struct { login: []const u8 },
+            weeks: []struct { a: u32, d: u32 },
+        },
+        a,
+        body,
+        .{ .ignore_unknown_fields = true },
+    ) catch return null;
+    var lines: u32 = 0;
+    for (authors) |o| {
+        const author = o.author orelse continue;
+        if (!std.mem.eql(u8, author.login, user)) continue;
+        for (o.weeks) |week| lines += week.a + week.d;
+    }
+    return lines;
+}
+
+test userLines {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try std.testing.expectEqual(@as(?u32, 3), userLines(a,
+        \\[{"author": null, "weeks": [{"a": 100, "d": 100}]},
+        \\ {"author": {"login": "other"}, "weeks": [{"a": 50, "d": 50}]},
+        \\ {"author": {"login": "me"}, "weeks": [{"a": 1, "d": 0}, {"a": 0, "d": 2}]}]
+    , "me"));
+    try std.testing.expectEqual(@as(?u32, 0), userLines(a, "[]", "me"));
+    try std.testing.expectEqual(@as(?u32, null), userLines(a, "{}", "me"));
+}
 
 const Language = struct {
     name: []const u8,
