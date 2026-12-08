@@ -625,9 +625,13 @@ fn getLinesChanged(
                             client.token,
                             item.repo.name,
                             self.emails,
-                        ) catch |e| switch (e) {
-                            error.GitNotInstalled => 0,
-                            else => return e,
+                        ) catch |e| v: {
+                            // One unreadable repo should not abort the run
+                            std.log.warn(
+                                "Could not clone {s} ({s}). Counting 0 lines.",
+                                .{ item.repo.name, @errorName(e) },
+                            );
+                            break :v 0;
                         };
                         std.log.info("Got {d} line{s} changed by {s} in {s}", .{
                             item.repo.lines_changed,
@@ -641,15 +645,12 @@ fn getLinesChanged(
                 }
             },
             else => |status| {
-                std.log.info(
-                    "Failed to get contribution data for {s} ({?s})",
+                // e.g. 404 for a repo deleted or moved during the run
+                std.log.warn(
+                    "Failed to get contribution data for {s} ({?s}). " ++
+                        "Counting 0 lines.",
                     .{ item.repo.name, status.phrase() },
                 );
-                std.log.err(
-                    "Request failed with response {?s}",
-                    .{status.phrase()},
-                );
-                return error.RequestFailed;
             },
         }
     }
