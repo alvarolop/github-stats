@@ -30,6 +30,21 @@ fn decimalToString(allocator: std.mem.Allocator, n: anytype) ![]const u8 {
     return result;
 }
 
+/// Escape text from GitHub (names, languages) before it goes into an SVG
+pub fn escapeXml(a: std.mem.Allocator, s: []const u8) ![]const u8 {
+    var w = try std.Io.Writer.Allocating.initCapacity(a, s.len);
+    errdefer w.deinit();
+    for (s) |c| try w.writer.writeAll(switch (c) {
+        '&' => "&amp;",
+        '<' => "&lt;",
+        '>' => "&gt;",
+        '"' => "&quot;",
+        '\'' => "&apos;",
+        else => &.{c},
+    });
+    return try w.toOwnedSlice();
+}
+
 pub fn fill(
     a: std.mem.Allocator,
     template: []const u8,

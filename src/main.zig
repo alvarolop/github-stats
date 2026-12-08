@@ -5,6 +5,7 @@ const version = @import("options").version;
 const argparse = @import("argparse.zig");
 const glob = @import("glob.zig");
 const templateFill = @import("template.zig").fill;
+const escapeXml = @import("template.zig").escapeXml;
 
 const HttpClient = @import("http_client.zig");
 const Statistics = @import("statistics.zig");
@@ -104,7 +105,9 @@ fn overview(
     template: []const u8,
 ) ![]const u8 {
     const a = arena.allocator();
-    return templateFill(a, template, stats);
+    var escaped = stats;
+    escaped.name = try escapeXml(a, stats.name);
+    return templateFill(a, template, escaped);
 }
 
 fn languages(
@@ -153,7 +156,12 @@ fn languages(
             \\  <span class="percent">{d:.2}%</span>
             \\</li>
             \\
-        , .{ (i + 1) * 150, color orelse "#000", language, percent });
+        , .{
+            (i + 1) * 150,
+            color orelse "#000",
+            try escapeXml(a, language),
+            percent,
+        });
     }
     return templateFill(
         a,
