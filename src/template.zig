@@ -99,3 +99,23 @@ pub fn fill(
 
     return try w.toOwnedSlice();
 }
+
+test fill {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try std.testing.expectEqualStrings(
+        "0 999 1,000 1,234,567 Tom &amp; &lt;Jerry&gt; {{ open",
+        try fill(a, "{{ zero }} {{n1}} {{ n2 }} {{ n3 }} {{ s }} {{ open", .{
+            .zero = @as(u32, 0),
+            .n1 = @as(u32, 999),
+            .n2 = @as(u32, 1000),
+            .n3 = @as(usize, 1234567),
+            .s = try escapeXml(a, "Tom & <Jerry>"),
+        }),
+    );
+    try std.testing.expectError(
+        error.InvalidField,
+        fill(a, "{{ missing }}", .{ .s = @as([]const u8, "x") }),
+    );
+}
